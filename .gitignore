@@ -1,0 +1,16 @@
+# ESP-IDF
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig.old
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor / OS
+.DS_Store
+
+# Windows WSL metadata
+*:Zone.Identifier
