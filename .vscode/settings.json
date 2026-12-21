@@ -1,0 +1,15 @@
+{
+  "files.eol": "\n",
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  "cmake.configureOnOpen": false,
+  "files.exclude": {
+    "**/*:Zone.Identifier": true
+  },
+  "search.exclude": {
+    "**/firmware/build": true,
+    "**/.venv": true,
+    "**/__pycache__": true,
+    "**/*:Zone.Identifier": true
+  }
+}
