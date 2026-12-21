@@ -166,3 +166,11 @@ When starting a new chat with this file, follow these rules:
 3. **Always protect my existing thesis environment:** Remind me not to install conflicting Gazebo Classic packages over `Gazebo Harmonic` + `ROS 2 Humble`, and keep all work inside WSL2 (`~/...`).
 4. **Go one step at a time:** Start by asking me to run the **Step 0 audit commands** from Section 6 and paste the output before moving to installations.
 5. **Language:** Communicate with me in **Portuguese** (European Portuguese preferred), while keeping code, comments, file names, and commit messages in **English**.
+---
+
+## 9. Current Status & Decisions Log
+
+- **2026-12-21 — Repo & GitHub:** Created `rtos-rover` (`~/rtos-rover`), pushed initial commit to `origin/main` via SSH (`id_ed25519_github`).
+- **2026-12-21 — WSL2 Audit:** Ubuntu 22.04.5 LTS, ROS 2 Humble, `gz sim 8.10.0` (Harmonic) + `ros-humble-ros-gzharmonic-*`. Leftover packages (`gazebo-common`, `gazebo-plugin-base`, `ros-humble-gazebo-msgs`, `libgazebo11`) detected — **do not run `sudo apt autoremove` or mass-upgrade packages**.
+- **2026-12-21 — Toolchain:** Installed `python3-venv` and `dfu-util`. Installed **ESP-IDF `v5.5.7`** (CLI workflow, `~/esp/esp-idf`, target `esp32`) with lazy alias `get_idf` (not auto-sourced in `~/.bashrc` to protect ROS 2).
+- **2026-12-21 — VS Code & Wokwi:** Uninstalled `espressif.esp-idf-extension` to avoid conflicts with CLI. Base extensions ready (`cpptools`, `python`, `cmake-tools`, `wokwi-vscode`). Free Wokwi license activated.
