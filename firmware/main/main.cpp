@@ -1,19 +1,51 @@
+#include <cassert>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
+#include "cJSON.h"
+#include "driver/uart.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "driver/uart.h"
 #include "freertos/queue.h"
-#include <cassert>
+#include "freertos/task.h"
 
 static const char *TAG = "HEARTBEAT";
+
 struct DriveCommand {
     float linear_x;   // m/s  (+ forward, - backward)
     float angular_z;  // rad/s (+ left, - right)
 };
 
 static QueueHandle_t cmd_queue = nullptr;
+
+static bool parse_json_command(const char *line, DriveCommand &out_cmd) {
+    cJSON *root = cJSON_Parse(line);
+    if (root == nullptr) {
+        return false;
+    }
+
+    bool ok = false;
+
+    if (cJSON_IsObject(root)) {
+        const cJSON *t_item = cJSON_GetObjectItemCaseSensitive(root, "T");
+        const cJSON *x_item = cJSON_GetObjectItemCaseSensitive(root, "X");
+        const cJSON *z_item = cJSON_GetObjectItemCaseSensitive(root, "Z");
+
+        if (cJSON_IsNumber(t_item) && cJSON_IsNumber(x_item) && cJSON_IsNumber(z_item)) {
+            if (t_item->valuedouble == 13.0 &&
+                std::isfinite(x_item->valuedouble) &&
+                std::isfinite(z_item->valuedouble)) {
+                out_cmd.linear_x = static_cast<float>(x_item->valuedouble);
+                out_cmd.angular_z = static_cast<float>(z_item->valuedouble);
+                ok = true;
+            }
+        }
+    }
+
+    cJSON_Delete(root);
+    return ok;
+}
 
 static void heartbeat_task(void *arg) {
     (void)arg;
@@ -39,6 +71,9 @@ static void uart_rx_task(void *arg) {
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &uart_cfg));
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0));
 
+    static char line_buf[128];
+    size_t line_len = 0;
+    bool line_overflow = false;
     uint8_t ch = 0;
 
     while (true) {
@@ -47,41 +82,33 @@ static void uart_rx_task(void *arg) {
             continue;
         }
 
-        DriveCommand cmd{0.0f, 0.0f};
-        bool valid = true;
-        switch (ch) {
-            case 'w':
-            case 'W':
-                cmd.linear_x = 0.5f;
-                cmd.angular_z = 0.0f;
-                break;
-            case 's':
-            case 'S':
-                cmd.linear_x = -0.5f;
-                cmd.angular_z = 0.0f;
-                break;
-            case 'a':
-            case 'A':
-                cmd.linear_x = 0.0f;
-                cmd.angular_z = 1.0f;
-                break;
-            case 'd':
-            case 'D':
-                cmd.linear_x = 0.0f;
-                cmd.angular_z = -1.0f;
-                break;
-            case 'x':
-            case 'X':
-            case ' ':
-                cmd.linear_x = 0.0f;
-                cmd.angular_z = 0.0f;
-                break;
-            default:
-                valid = false;
-                break;
+        if (ch == '\n' || ch == '\r') {
+            if (line_overflow) {
+                ESP_LOGW("UART", "line too long, dropped");
+                line_overflow = false;
+            } else if (line_len > 0) {
+                line_buf[line_len] = '\0';
+                DriveCommand cmd{0.0f, 0.0f};
+                if (parse_json_command(line_buf, cmd)) {
+                    if (xQueueSend(cmd_queue, &cmd, 0) != pdTRUE) {
+                        ESP_LOGW("UART", "cmd_queue full, command dropped");
+                    }
+                } else {
+                    ESP_LOGW("UART", "invalid json command: %s", line_buf);
+                }
+            }
+            line_len = 0;
+            continue;
         }
-        if (valid) {
-         xQueueSend(cmd_queue, &cmd, 0);
+
+        if (line_overflow) {
+            continue;
+        }
+
+        if (line_len < sizeof(line_buf) - 1) {
+            line_buf[line_len++] = static_cast<char>(ch);
+        } else {
+            line_overflow = true;
         }
     }
 }
@@ -94,23 +121,23 @@ static void motor_control_task(void *arg) {
 
     while (true) {
         if (xQueueReceive(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE) {
-                ESP_LOGI("MOTOR", "cmd vx=%.2f wz=%.2f", cmd.linear_x, cmd.angular_z);
-                is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);
-            }
-        else if(is_moving){
+            ESP_LOGI("MOTOR", "cmd vx=%.2f wz=%.2f", cmd.linear_x, cmd.angular_z);
+            is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);
+        } else if (is_moving) {
+            cmd.linear_x = 0.0f;
+            cmd.angular_z = 0.0f;
             ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00)");
             is_moving = false;
         }
     }
 }
 
-
 extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "boot complete, starting heartbeat task");
+    ESP_LOGI(TAG, "boot complete, starting tasks");
     cmd_queue = xQueueCreate(8, sizeof(DriveCommand));
     assert(cmd_queue != nullptr);
 
     xTaskCreate(heartbeat_task, "heartbeat", 3072, nullptr, 1, nullptr);
-    xTaskCreate(uart_rx_task, "uart_rx", 3072, nullptr, 2, nullptr);
+    xTaskCreate(uart_rx_task, "uart_rx", 4096, nullptr, 2, nullptr);
     xTaskCreate(motor_control_task, "motor_control", 3072, nullptr, 3, nullptr);
 }
