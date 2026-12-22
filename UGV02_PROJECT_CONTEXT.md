@@ -17,28 +17,28 @@ The target platform is the **Waveshare UGV02** (6×4 / 4WD skid-steer rover with
 4. **Keep everything version-controlled** in a dedicated Git repository so documentation, architecture notes, and code evolve together.
 
 ### Future Phases (Optional / Post-Simulation)
-* Add a **binary serial protocol** (e.g., COBS + CRC-16) or **`micro-ROS`** and benchmark latency/jitter against JSON over UART.
-* Test with physical **Waveshare UGV02** hardware (HIL/real deployment) with zero soldering.
-* Expand with Raspberry Pi, camera (ArUco/AprilTag), 360° LiDAR (`SLAM`/`Nav2`), and a **2-DoF Pan-Tilt turret** (ST3215 serial bus servos).
+- Add a **binary serial protocol** (e.g., COBS + CRC-16) or **`micro-ROS`** and benchmark latency/jitter against JSON over UART.
+- Test with physical **Waveshare UGV02** hardware (HIL/real deployment) with zero soldering.
+- Expand with Raspberry Pi, camera (ArUco/AprilTag), 360° LiDAR (`SLAM`/`Nav2`), and a **2-DoF Pan-Tilt turret** (ST3215 serial bus servos).
 
 ---
 
 ## 2. Current Development Environment (WSL2)
 
-* **OS:** Windows + **WSL2** running **Ubuntu 22.04 LTS**
-* **IDE:** Classic **VS Code** (connected to WSL2 via *Remote - WSL*)
-* **Graphics:** WSLg with NVIDIA adapter (`MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, `OGRE2_RENDERSYSTEM="OpenGL 3+"`)
-* **Existing ROS 2 & Gazebo Setup (from Master's thesis — DO NOT BREAK):**
-  * **ROS 2 Distro:** `Humble` (`/opt/ros/humble/setup.bash`)
-  * **Gazebo Version:** **Gazebo Harmonic** (`export GZ_VERSION=harmonic`, using `ros_gz_sim` and `ros_gz_bridge`)
-  * Existing workspaces: `~/vrx_ws`, `~/PX4-Autopilot`, `~/ros2_ws`
+- **OS:** Windows + **WSL2** running **Ubuntu 22.04 LTS**
+- **IDE:** Classic **VS Code** (connected to WSL2 via *Remote - WSL*)
+- **Graphics:** WSLg with NVIDIA adapter (`MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, `OGRE2_RENDERSYSTEM="OpenGL 3+"`)
+- **Existing ROS 2 & Gazebo Setup (from Master's thesis — DO NOT BREAK):**
+  - **ROS 2 Distro:** `Humble` (`/opt/ros/humble/setup.bash`)
+  - **Gazebo Version:** **Gazebo Harmonic** (`export GZ_VERSION=harmonic`, using `ros_gz_sim` and `ros_gz_bridge`)
+  - Existing workspaces: `~/vrx_ws`, `~/PX4-Autopilot`, `~/ros2_ws`
 
 ### Important Compatibility Note (Gazebo Harmonic vs. Gazebo Classic)
 The official `waveshareteam/ugv_ws` repository (branch `ros2-humble-develop`) targets **ROS 2 Humble + Gazebo Classic** (`ros-humble-gazebo-*`). Because this machine already uses **Gazebo Harmonic** (`gz sim`), **do NOT blindly install Gazebo Classic packages** over the existing setup, as they can conflict with `ros_gz_*` / Harmonic.
 
 Before choosing the simulation path, verify what is installed in WSL2 and decide between:
-* **Option A (Recommended for clean isolation):** Keep Gazebo Harmonic intact and run a lightweight URDF/Gazebo Harmonic simulation (or Docker container for the official Classic-based `ugv_ws`).
-* **Option B:** Use only the URDF/meshes from `ugv_ws` adapted to Gazebo Harmonic (`gz sim`).
+- **Option A (Recommended for clean isolation):** Keep Gazebo Harmonic intact and run a lightweight URDF/Gazebo Harmonic simulation (or Docker container for the official Classic-based `ugv_ws`).
+- **Option B:** Use only the URDF/meshes from `ugv_ws` adapted to Gazebo Harmonic (`gz sim`).
 
 ---
 
@@ -46,24 +46,24 @@ Before choosing the simulation path, verify what is installed in WSL2 and decide
 
 Since the user wants to learn **UART/I2C/RTOS fundamentals** properly:
 
-* **Firmware Framework:** **ESP-IDF (native C/C++ + FreeRTOS + CMake)** instead of Arduino.
-  * *Why:* Exposes real FreeRTOS APIs (`xTaskCreate`, queues, mutexes, timers, task priorities, watchdogs), hardware peripherals (UART, I2C, PCNT, LEDC PWM), and avoids hiding details behind Arduino wrappers.
-* **ESP32 Simulator:** **Wokwi (VS Code extension or CLI)** as the primary visual simulator (supports ESP32, FreeRTOS, UART, I2C, PWM, PCNT, timers, watchdogs), with **QEMU for ESP32** as an optional CLI/automated-testing path later.
-* **Hardware Abstraction (HAL):** Abstract hardware drivers (`IMotorDriver`, `IImuDriver`, `IPowerSensor`, `IUartTransport`) so the same FreeRTOS control and protocol logic can run against **mocks in simulation** and later bind to the **real UGV02 peripherals**:
-  * **MCU:** ESP32 (Wi-Fi/BLE, USB-C via CP2102, 40-pin UART header)
-  * **IMU:** `ICM20948` (9-axis over I2C)
-  * **Power monitor:** `INA219` (over I2C, 3S 18650 UPS)
-  * **Motors:** JGB37-520 12 V DC motors (4WD skid-steer, encoders read on front 2 wheels)
-  * **Expansion (later):** ST3215 serial bus servos (half-duplex UART TTL, up to 1 Mbps)
-* **Console Control (`WASD`):**
-  * **Stage 1:** A simple `WASD` keyboard controller (Python or C++) talking over virtual UART to the simulated ESP32 firmware (start with **Waveshare-compatible JSON** lines at `115200 baud` or simple command frames, then migrate to binary COBS+CRC).
-  * **Stage 2:** Connect the firmware/CLI concept to ROS 2 (`/cmd_vel` ↔ UART bridge node) and Gazebo.
-* **Starting Waveshare JSON Protocol Reference:**
-  * `{"T":1,"L":0.5,"R":0.5}` — Wheel speed control (`CMD_SPEED_CTRL`)
-  * `{"T":11,"L":164,"R":164}` — Direct PWM (`CMD_PWM_INPUT`, `-255` to `255`)
-  * `{"T":13,"X":0.1,"Z":0.3}` — Linear `X` (m/s) & angular `Z` velocity (`CMD_ROS_CTRL`)
-  * `{"T":126}` — Request 9-axis IMU data (`CMD_GET_IMU_DATA`)
-  * `{"T":130}` — Request base chassis feedback (`CMD_BASE_FEEDBACK`)
+- **Firmware Framework:** **ESP-IDF (native C/C++ + FreeRTOS + CMake)** instead of Arduino.
+  - *Why:* Exposes real FreeRTOS APIs (`xTaskCreate`, queues, mutexes, timers, task priorities, watchdogs), hardware peripherals (UART, I2C, PCNT, LEDC PWM), and avoids hiding details behind Arduino wrappers.
+- **ESP32 Simulator:** **Wokwi (VS Code extension or CLI)** as the primary visual simulator (supports ESP32, FreeRTOS, UART, I2C, PWM, PCNT, timers, watchdogs), with **QEMU for ESP32** as an optional CLI/automated-testing path later.
+- **Hardware Abstraction (HAL):** Abstract hardware drivers (`IMotorDriver`, `IImuDriver`, `IPowerSensor`, `IUartTransport`) so the same FreeRTOS control and protocol logic can run against **mocks in simulation** and later bind to the **real UGV02 peripherals**:
+  - **MCU:** ESP32 (Wi-Fi/BLE, USB-C via CP2102, 40-pin UART header)
+  - **IMU:** `ICM20948` (9-axis over I2C)
+  - **Power monitor:** `INA219` (over I2C, 3S 18650 UPS)
+  - **Motors:** JGB37-520 12 V DC motors (4WD skid-steer, encoders read on front 2 wheels)
+  - **Expansion (later):** ST3215 serial bus servos (half-duplex UART TTL, up to 1 Mbps)
+- **Console Control (`WASD`):**
+  - **Stage 1:** A simple `WASD` keyboard controller (Python or C++) talking over virtual UART to the simulated ESP32 firmware (start with **Waveshare-compatible JSON** lines at `115200 baud` or simple command frames, then migrate to binary COBS+CRC).
+  - **Stage 2:** Connect the firmware/CLI concept to ROS 2 (`/cmd_vel` ↔ UART bridge node) and Gazebo.
+- **Starting Waveshare JSON Protocol Reference:**
+  - `{"T":1,"L":0.5,"R":0.5}` — Wheel speed control (`CMD_SPEED_CTRL`)
+  - `{"T":11,"L":164,"R":164}` — Direct PWM (`CMD_PWM_INPUT`, `-255` to `255`)
+  - `{"T":13,"X":0.1,"Z":0.3}` — Linear `X` (m/s) & angular `Z` velocity (`CMD_ROS_CTRL`)
+  - `{"T":126}` — Request 9-axis IMU data (`CMD_GET_IMU_DATA`)
+  - `{"T":130}` — Request base chassis feedback (`CMD_BASE_FEEDBACK`)
 
 ---
 
@@ -105,8 +105,9 @@ rtos-rover/
 │       ├── hal/                  # Interfaces + mock drivers (IMU, motors, INA219)
 │       ├── control/              # Kinematics & PID loop
 │       └── protocol/             # UART framing, parser, command dispatcher
-├── tools/
-│   └── wasd_console.py           # Terminal WASD controller over serial/UART
+├── host/                         # C++17 POSIX WASD console over TCP/UART
+│   ├── CMakeLists.txt
+│   └── main.cpp
 ├── tests/
 │   └── test_protocol.py          # pytest fault-injection tests (bad frames, timeouts)
 └── sim/                          # ROS 2 / Gazebo integration (later stage)
@@ -137,10 +138,10 @@ ls -la ~ | grep -E "ros2|vrx|PX4|ugv|esp"
 ```
 
 ### Dependencies to Install Later (Step by Step)
-* **Base build tools (Ubuntu):** `git`, `wget`, `flex`, `bison`, `gperf`, `python3`, `python3-pip`, `python3-venv`, `cmake`, `ninja-build`, `ccache`, `libffi-dev`, `libssl-dev`, `dfu-util`, `libusb-1.0-0`
-* **ESP-IDF (v5.x stable):** installed into `~/esp/esp-idf` (via CLI or the VS Code Espressif IDF extension)
-* **Python tooling (in a venv):** `pyserial`, `pytest`
-* **ROS 2 / Gazebo:** reuse existing `ROS 2 Humble` + `Gazebo Harmonic` (do not overwrite)
+- **Base build tools (Ubuntu):** `git`, `wget`, `flex`, `bison`, `gperf`, `python3`, `python3-pip`, `python3-venv`, `cmake`, `ninja-build`, `ccache`, `libffi-dev`, `libssl-dev`, `dfu-util`, `libusb-1.0-0`
+- **ESP-IDF (v5.x stable):** installed into `~/esp/esp-idf` (via CLI or the VS Code Espressif IDF extension)
+- **Python tooling (in a venv):** `pyserial`, `pytest`
+- **ROS 2 / Gazebo:** reuse existing `ROS 2 Humble` + `Gazebo Harmonic` (do not overwrite)
 
 ---
 
@@ -148,7 +149,7 @@ ls -la ~ | grep -E "ros2|vrx|PX4|ugv|esp"
 
 1. **Step 0 — Audit WSL2 & Initialize Repo:** Run the checklist commands above, create `~/rtos-rover`, initialize `git init`, and add this file.
 2. **Step 1 — Hello FreeRTOS on ESP-IDF + Wokwi:** Set up ESP-IDF, create a minimal C++ FreeRTOS app with 2 tasks (e.g., periodic heartbeat + UART echo), and run it in Wokwi.
-3. **Step 2 — UART Protocol & `WASD` Console:** Implement a clean command parser (non-blocking state machine, watchdog timeout) and drive it from `tools/wasd_console.py` (`W/A/S/D` to move, `Space` to stop, `Q` to quit).
+3. **Step 2 — UART Protocol & `WASD` Console:** Implement a clean command parser (non-blocking state machine, watchdog timeout) and drive it from the host console (`W/A/S/D` to move, `X`/`Space` to stop, `Q` to quit).
 4. **Step 3 — HAL & Mock Peripherals (I2C/Encoders/PID):** Add mock `ICM20948` (I2C), `INA219` (I2C), and wheel encoder/PID velocity control running in deterministic FreeRTOS tasks.
 5. **Step 4 — Fault-Injection Testing:** Write `pytest` tests sending truncated frames, invalid JSON/bytes, and simulated timeouts to verify the watchdog stops the motors safely.
 6. **Step 5 — Simulation Bridge (ROS 2 + Gazebo Harmonic):** Connect the verified rover model/kinematics to Gazebo Harmonic so `WASD` / `/cmd_vel` moves the virtual UGV02.
@@ -160,12 +161,13 @@ ls -la ~ | grep -E "ros2|vrx|PX4|ugv|esp"
 When starting a new chat with this file, follow these rules:
 
 1. **Act as a hands-on engineering mentor, not a code generator.**
-   * Explain **what** we are about to do, **why** it matters, and give the **exact commands or skeleton** needed.
-   * Let **me** type, run, and debug the code first, then help me diagnose errors based on the terminal output I paste back.
+   - Explain **what** we are about to do, **why** it matters, and give the **exact commands or skeleton** needed.
+   - Let **me** type, run, and debug the code first, then help me diagnose errors based on the terminal output I paste back.
 2. **Do not dump full completed subsystems** (especially FreeRTOS tasks, UART parsers, I2C drivers, PID controllers, or safety watchdogs) unless I explicitly ask for an example. Prefer small incremental steps and code reviews.
 3. **Always protect my existing thesis environment:** Remind me not to install conflicting Gazebo Classic packages over `Gazebo Harmonic` + `ROS 2 Humble`, and keep all work inside WSL2 (`~/...`).
 4. **Go one step at a time:** Start by asking me to run the **Step 0 audit commands** from Section 6 and paste the output before moving to installations.
 5. **Language:** Communicate with me in **Portuguese** (European Portuguese preferred), while keeping code, comments, file names, and commit messages in **English**.
+
 ---
 
 ## 9. Current Status & Decisions Log
@@ -174,3 +176,9 @@ When starting a new chat with this file, follow these rules:
 - **2026-12-21 — WSL2 Audit:** Ubuntu 22.04.5 LTS, ROS 2 Humble, `gz sim 8.10.0` (Harmonic) + `ros-humble-ros-gzharmonic-*`. Leftover packages (`gazebo-common`, `gazebo-plugin-base`, `ros-humble-gazebo-msgs`, `libgazebo11`) detected — **do not run `sudo apt autoremove` or mass-upgrade packages**.
 - **2026-12-21 — Toolchain:** Installed `python3-venv` and `dfu-util`. Installed **ESP-IDF `v5.5.7`** (CLI workflow, `~/esp/esp-idf`, target `esp32`) with lazy alias `get_idf` (not auto-sourced in `~/.bashrc` to protect ROS 2).
 - **2026-12-21 — VS Code & Wokwi:** Uninstalled `espressif.esp-idf-extension` to avoid conflicts with CLI. Base extensions ready (`cpptools`, `python`, `cmake-tools`, `wokwi-vscode`). Free Wokwi license activated.
+- **2026-12-22 — Step 2 Completed (UART JSON + Watchdog + C++ Host Console):**
+  - Implemented `UART0` line-based `cJSON` parser (`{"T":13,"X":float,"Z":float}`, CR/LF tolerant) and 500 ms safety watchdog in `firmware/main/main.cpp`.
+  - Built native C++17 POSIX console (`host/main.cpp`, `host/CMakeLists.txt`) with `termios` raw mode, `poll()` multiplexing, and 10 Hz keep-alive over TCP (chosen over Python to allow sharing COBS/CRC C++ code later).
+  - Wokwi Community License did not open `rfc2217ServerPort`; pivoted serial testing to ESP-IDF's `qemu-xtensa` (installed via `idf_tools.py` after adding `libslirp0` with zero impact on ROS 2 / Gazebo Harmonic), launched with `-serial tcp:127.0.0.1:5555,server,nowait`.
+  - Deferred UX polish (suppressing duplicate `MOTOR` logs on repeated setpoints and optional true key-up control) to prioritize FreeRTOS core work.
+  - **Next (Step 3):** Deterministic FreeRTOS control loop (`vTaskDelayUntil`), mailbox pattern (`xQueueOverwrite`/`xQueuePeek`) with timestamped watchdog, and skid-steer differential kinematics.
