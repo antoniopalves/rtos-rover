@@ -13,8 +13,9 @@
 static const char *TAG = "HEARTBEAT";
 
 struct DriveCommand {
-    float linear_x;   // m/s  (+ forward, - backward)
-    float angular_z;  // rad/s (+ left, - right)
+    float linear_x;            // m/s  (+ forward, - backward)
+    float angular_z;           // rad/s (+ left, - right)
+    TickType_t timestamp_ticks;
 };
 
 static QueueHandle_t cmd_queue = nullptr;
@@ -88,11 +89,10 @@ static void uart_rx_task(void *arg) {
                 line_overflow = false;
             } else if (line_len > 0) {
                 line_buf[line_len] = '\0';
-                DriveCommand cmd{0.0f, 0.0f};
+                DriveCommand cmd{0.0f, 0.0f, 0};
                 if (parse_json_command(line_buf, cmd)) {
-                    if (xQueueSend(cmd_queue, &cmd, 0) != pdTRUE) {
-                        ESP_LOGW("UART", "cmd_queue full, command dropped");
-                    }
+                    cmd.timestamp_ticks = xTaskGetTickCount();
+                    xQueueOverwrite(cmd_queue, &cmd);
                 } else {
                     ESP_LOGW("UART", "invalid json command: %s", line_buf);
                 }
@@ -116,25 +116,41 @@ static void uart_rx_task(void *arg) {
 static void motor_control_task(void *arg) {
     (void)arg;
 
-    DriveCommand cmd{0.0f, 0.0f};
+    constexpr TickType_t kControlPeriod = pdMS_TO_TICKS(20);     // 50 Hz
+    constexpr TickType_t kWatchdogTimeout = pdMS_TO_TICKS(500);  // 500 ms
+    TickType_t last_wake = xTaskGetTickCount();
+    DriveCommand cmd{0.0f, 0.0f, 0};
+    float last_vx = 0.0f;
+    float last_wz = 0.0f;
     bool is_moving = false;
 
     while (true) {
-        if (xQueueReceive(cmd_queue, &cmd, pdMS_TO_TICKS(500)) == pdTRUE) {
+        TickType_t now = xTaskGetTickCount();
+        bool has_cmd = (xQueuePeek(cmd_queue, &cmd, 0) == pdTRUE);
+        bool timed_out = !has_cmd || ((now - cmd.timestamp_ticks) > kWatchdogTimeout);
+        if(!timed_out){
+        if (cmd.linear_x != last_vx || cmd.angular_z != last_wz){
+            last_vx = cmd.linear_x;
+            last_wz = cmd.angular_z;
             ESP_LOGI("MOTOR", "cmd vx=%.2f wz=%.2f", cmd.linear_x, cmd.angular_z);
-            is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);
-        } else if (is_moving) {
-            cmd.linear_x = 0.0f;
-            cmd.angular_z = 0.0f;
-            ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00)");
-            is_moving = false;
+            is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);}
+        } else {
+            if(is_moving){
+                cmd.linear_x = 0.0f;
+                cmd.angular_z = 0.0f;
+                ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00)");
+                is_moving = false;
+                last_vx = 0.0f;
+                last_wz = 0.0f;
+            }
         }
+        vTaskDelayUntil(&last_wake, kControlPeriod);
     }
 }
 
 extern "C" void app_main(void) {
     ESP_LOGI(TAG, "boot complete, starting tasks");
-    cmd_queue = xQueueCreate(8, sizeof(DriveCommand));
+    cmd_queue = xQueueCreate(1, sizeof(DriveCommand));
     assert(cmd_queue != nullptr);
 
     xTaskCreate(heartbeat_task, "heartbeat", 3072, nullptr, 1, nullptr);

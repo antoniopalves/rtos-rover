@@ -182,3 +182,9 @@ When starting a new chat with this file, follow these rules:
   - Wokwi Community License did not open `rfc2217ServerPort`; pivoted serial testing to ESP-IDF's `qemu-xtensa` (installed via `idf_tools.py` after adding `libslirp0` with zero impact on ROS 2 / Gazebo Harmonic), launched with `-serial tcp:127.0.0.1:5555,server,nowait`.
   - Deferred UX polish (suppressing duplicate `MOTOR` logs on repeated setpoints and optional true key-up control) to prioritize FreeRTOS core work.
   - **Next (Step 3):** Deterministic FreeRTOS control loop (`vTaskDelayUntil`), mailbox pattern (`xQueueOverwrite`/`xQueuePeek`) with timestamped watchdog, and skid-steer differential kinematics.
+- **2026-12-26 — Step 3A + 3C Completed (Deterministic 50 Hz Loop + Mailbox + Log Filtering):**
+  - Added `TickType_t timestamp_ticks` to `DriveCommand` and converted `cmd_queue` to a size-1 Mailbox (`xQueueOverwrite` in `uart_rx_task`, non-blocking `xQueuePeek(..., 0)` in `motor_control_task`).
+  - Migrated `motor_control_task` from event-driven `xQueueReceive` to a deterministic **50 Hz (20 ms)** periodic loop using `vTaskDelayUntil`, with unsigned tick-safe 500 ms watchdog checks (`(now - cmd.timestamp_ticks) > kWatchdogTimeout`).
+  - Added state-change log filtering (`last_vx`, `last_wz`) to eliminate log spam in the high-priority control task.
+  - Verified in QEMU with `host/rover_console` and observed live 500 ms watchdog triggers via `nc 127.0.0.1 5555`.
+  - **Next (Step 3B):** Skid-steer differential kinematics (`(vx, wz)` → `(v_left, v_right)`) with physical speed clamping/saturation.
