@@ -191,3 +191,7 @@ When starting a new chat with this file, follow these rules:
 - **2026-12-27 — Step 3B Completed (Skid-Steer Kinematics + Clamping):**
   - Added UGV02 physical constants (`kTrackWidthMeters = 0.175f`, `kMaxWheelSpeedMps = 0.50f`), `WheelSpeeds` struct, and `compute_wheel_speeds()` with `std::clamp` saturation.
   - Wired wheel speed targets (`vL`, `vR`) into `motor_control_task` and verified direction signs (`rover_console`) and saturation + live watchdog timeout (`nc`).
+- **2026-12-27 — Step 4A Completed (Modularization + Motor HAL + SimMotorDriver):**
+  - Extracted skid-steer kinematics into `kinematics.hpp` / `kinematics.cpp`.
+  - Created `IMotorDriver` hardware abstraction interface (`motor_hal.hpp`) and first-order inertia simulator `SimMotorDriver` (`sim_motor_driver.hpp/.cpp`, `tau = 0.15s`).
+  - Wired `IMotorDriver*` into `motor_control_task` via `xTaskCreate` argument, added 5 Hz decimated telemetry (`log_divider`), and validated smooth acceleration/reversal curves in QEMU.

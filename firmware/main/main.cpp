@@ -2,13 +2,15 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <algorithm>
 #include "cJSON.h"
 #include "driver/uart.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "kinematics.hpp"
+#include "motor_hal.hpp"
+#include "sim_motor_driver.hpp"
 
 static const char *TAG = "HEARTBEAT";
 
@@ -17,30 +19,15 @@ struct DriveCommand {
     float angular_z;           // rad/s (+ left, - right)
     TickType_t timestamp_ticks;
 };
-constexpr float kTrackWidthMeters = 0.175f;  // distance between left and right wheels (m)
-constexpr float kMaxWheelSpeedMps = 0.50f;   // physical wheel speed limit (m/s
-struct WheelSpeeds {
-    float left;   // m/s
-    float right;  // m/s
-};
-static QueueHandle_t cmd_queue = nullptr;
 
-static WheelSpeeds compute_wheel_speeds(float vx, float wz) {
-    float vL = vx - (wz * kTrackWidthMeters) / 2.0f;
-    float vR = vx + (wz * kTrackWidthMeters) / 2.0f;
-    float final_vL = std::clamp(vL, -kMaxWheelSpeedMps, kMaxWheelSpeedMps);
-    float final_vR = std::clamp(vR, -kMaxWheelSpeedMps, kMaxWheelSpeedMps);
-    return WheelSpeeds{final_vL, final_vR};
-}
+static QueueHandle_t cmd_queue = nullptr;
 
 static bool parse_json_command(const char *line, DriveCommand &out_cmd) {
     cJSON *root = cJSON_Parse(line);
     if (root == nullptr) {
         return false;
     }
-
     bool ok = false;
-
     if (cJSON_IsObject(root)) {
         const cJSON *t_item = cJSON_GetObjectItemCaseSensitive(root, "T");
         const cJSON *x_item = cJSON_GetObjectItemCaseSensitive(root, "X");
@@ -56,15 +43,13 @@ static bool parse_json_command(const char *line, DriveCommand &out_cmd) {
             }
         }
     }
-
     cJSON_Delete(root);
     return ok;
 }
 
 static void heartbeat_task(void *arg) {
-    (void)arg;
     uint32_t count = 0;
-
+    (void)arg;
     while (true) {
         ESP_LOGI(TAG, "tick=%lu", static_cast<unsigned long>(count++));
         vTaskDelay(pdMS_TO_TICKS(5000));
@@ -73,7 +58,6 @@ static void heartbeat_task(void *arg) {
 
 static void uart_rx_task(void *arg) {
     (void)arg;
-
     uart_config_t uart_cfg{};
     uart_cfg.baud_rate = 115200;
     uart_cfg.data_bits = UART_DATA_8_BITS;
@@ -127,35 +111,43 @@ static void uart_rx_task(void *arg) {
 }
 
 static void motor_control_task(void *arg) {
-    (void)arg;
-
+    IMotorDriver *driver = static_cast<IMotorDriver *>(arg);
+    assert(driver != nullptr);
+    constexpr float kControlDtSec = 0.02f;
+    uint32_t log_divider = 0;
     constexpr TickType_t kControlPeriod = pdMS_TO_TICKS(20);     // 50 Hz
     constexpr TickType_t kWatchdogTimeout = pdMS_TO_TICKS(500);  // 500 ms
     TickType_t last_wake = xTaskGetTickCount();
     DriveCommand cmd{0.0f, 0.0f, 0};
-    float last_vx = 0.0f;
-    float last_wz = 0.0f;
     bool is_moving = false;
 
     while (true) {
         TickType_t now = xTaskGetTickCount();
         bool has_cmd = (xQueuePeek(cmd_queue, &cmd, 0) == pdTRUE);
         bool timed_out = !has_cmd || ((now - cmd.timestamp_ticks) > kWatchdogTimeout);
-        if(!timed_out){
-            if (cmd.linear_x != last_vx || cmd.angular_z != last_wz){
-                WheelSpeeds wheels = compute_wheel_speeds(cmd.linear_x, cmd.angular_z);
-                ESP_LOGI("MOTOR", "vx=%.2f wz=%.2f -> vL=%.2f vR=%.2f", cmd.linear_x, cmd.angular_z, wheels.left, wheels.right);
-                last_vx = cmd.linear_x;
-                last_wz = cmd.angular_z;
-                is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);}
+        WheelSpeeds target{0.0f, 0.0f};
+        log_divider++;
+        if (!timed_out) {
+            target = compute_wheel_speeds(cmd.linear_x, cmd.angular_z);
+            driver->set_pwm(target.left / kMaxWheelSpeedMps, target.right / kMaxWheelSpeedMps);
+            is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);
         } else {
-            if(is_moving){
+            if (is_moving) {
                 cmd.linear_x = 0.0f;
                 cmd.angular_z = 0.0f;
-                ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00) (vL=0.00 vR=0.00)");
                 is_moving = false;
-                last_vx = 0.0f;
-                last_wz = 0.0f;
+                ESP_LOGW("WATCHDOG", "timeout! stopping motors");
+            }
+            driver->set_pwm(0.0f, 0.0f);
+        }
+        driver->update(kControlDtSec);
+        WheelSpeeds measured = driver->read_wheel_speeds();
+
+        if (log_divider >= 10) {
+            log_divider = 0;
+            if (is_moving) {
+                ESP_LOGI("MOTOR", "tgt(L=%.2f R=%.2f) meas(L=%.2f R=%.2f)",
+                         target.left, target.right, measured.left, measured.right);
             }
         }
         vTaskDelayUntil(&last_wake, kControlPeriod);
@@ -166,8 +158,9 @@ extern "C" void app_main(void) {
     ESP_LOGI(TAG, "boot complete, starting tasks");
     cmd_queue = xQueueCreate(1, sizeof(DriveCommand));
     assert(cmd_queue != nullptr);
+    static SimMotorDriver motor_driver(0.15f);
 
     xTaskCreate(heartbeat_task, "heartbeat", 3072, nullptr, 1, nullptr);
     xTaskCreate(uart_rx_task, "uart_rx", 4096, nullptr, 2, nullptr);
-    xTaskCreate(motor_control_task, "motor_control", 3072, nullptr, 3, nullptr);
+    xTaskCreate(motor_control_task, "motor_control", 3072, static_cast<IMotorDriver *>(&motor_driver), 3, nullptr);
 }
