@@ -188,3 +188,6 @@ When starting a new chat with this file, follow these rules:
   - Added state-change log filtering (`last_vx`, `last_wz`) to eliminate log spam in the high-priority control task.
   - Verified in QEMU with `host/rover_console` and observed live 500 ms watchdog triggers via `nc 127.0.0.1 5555`.
   - **Next (Step 3B):** Skid-steer differential kinematics (`(vx, wz)` → `(v_left, v_right)`) with physical speed clamping/saturation.
+- **2026-12-27 — Step 3B Completed (Skid-Steer Kinematics + Clamping):**
+  - Added UGV02 physical constants (`kTrackWidthMeters = 0.175f`, `kMaxWheelSpeedMps = 0.50f`), `WheelSpeeds` struct, and `compute_wheel_speeds()` with `std::clamp` saturation.
+  - Wired wheel speed targets (`vL`, `vR`) into `motor_control_task` and verified direction signs (`rover_console`) and saturation + live watchdog timeout (`nc`).

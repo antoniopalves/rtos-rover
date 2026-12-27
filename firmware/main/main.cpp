@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-
+#include <algorithm>
 #include "cJSON.h"
 #include "driver/uart.h"
 #include "esp_log.h"
@@ -17,8 +17,21 @@ struct DriveCommand {
     float angular_z;           // rad/s (+ left, - right)
     TickType_t timestamp_ticks;
 };
-
+constexpr float kTrackWidthMeters = 0.175f;  // distance between left and right wheels (m)
+constexpr float kMaxWheelSpeedMps = 0.50f;   // physical wheel speed limit (m/s
+struct WheelSpeeds {
+    float left;   // m/s
+    float right;  // m/s
+};
 static QueueHandle_t cmd_queue = nullptr;
+
+static WheelSpeeds compute_wheel_speeds(float vx, float wz) {
+    float vL = vx - (wz * kTrackWidthMeters) / 2.0f;
+    float vR = vx + (wz * kTrackWidthMeters) / 2.0f;
+    float final_vL = std::clamp(vL, -kMaxWheelSpeedMps, kMaxWheelSpeedMps);
+    float final_vR = std::clamp(vR, -kMaxWheelSpeedMps, kMaxWheelSpeedMps);
+    return WheelSpeeds{final_vL, final_vR};
+}
 
 static bool parse_json_command(const char *line, DriveCommand &out_cmd) {
     cJSON *root = cJSON_Parse(line);
@@ -129,16 +142,17 @@ static void motor_control_task(void *arg) {
         bool has_cmd = (xQueuePeek(cmd_queue, &cmd, 0) == pdTRUE);
         bool timed_out = !has_cmd || ((now - cmd.timestamp_ticks) > kWatchdogTimeout);
         if(!timed_out){
-        if (cmd.linear_x != last_vx || cmd.angular_z != last_wz){
-            last_vx = cmd.linear_x;
-            last_wz = cmd.angular_z;
-            ESP_LOGI("MOTOR", "cmd vx=%.2f wz=%.2f", cmd.linear_x, cmd.angular_z);
-            is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);}
+            if (cmd.linear_x != last_vx || cmd.angular_z != last_wz){
+                WheelSpeeds wheels = compute_wheel_speeds(cmd.linear_x, cmd.angular_z);
+                ESP_LOGI("MOTOR", "vx=%.2f wz=%.2f -> vL=%.2f vR=%.2f", cmd.linear_x, cmd.angular_z, wheels.left, wheels.right);
+                last_vx = cmd.linear_x;
+                last_wz = cmd.angular_z;
+                is_moving = (cmd.linear_x != 0.0f || cmd.angular_z != 0.0f);}
         } else {
             if(is_moving){
                 cmd.linear_x = 0.0f;
                 cmd.angular_z = 0.0f;
-                ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00)");
+                ESP_LOGW("WATCHDOG", "timeout! stopping motors (vx=0.00 wz=0.00) (vL=0.00 vR=0.00)");
                 is_moving = false;
                 last_vx = 0.0f;
                 last_wz = 0.0f;
